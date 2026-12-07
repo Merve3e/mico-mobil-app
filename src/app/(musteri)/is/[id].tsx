@@ -1,0 +1,119 @@
+import { useLocalSearchParams } from "expo-router";
+import { useCallback, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
+import { Dugme } from "@/components/Dugme";
+import { Ekran } from "@/components/Ekran";
+import { GeriBasligi } from "@/components/GeriBasligi";
+import { IsOzeti } from "@/components/IsOzeti";
+import { MetinGirdisi } from "@/components/MetinGirdisi";
+import { RandevuDegisikligi } from "@/components/RandevuDegisikligi";
+import { VeriDurumu } from "@/components/VeriDurumu";
+import { talebiGeriCek, talepGetir, teklifiReddet } from "@/lib/api/talepler";
+import { useVeri } from "@/lib/useVeri";
+import { bosluk, renk, yaricap, yazi } from "@/theme";
+
+// Müşteri iş detayı (GET /api/requests/{id}): ortak özet + teklif geldiğinde reddetme.
+// Teklif onayı kart ödemesi gerektirir; kart ödemeleri şu an kapalı olduğundan onay mobilde yok.
+export default function IsDetayi() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const getir = useCallback(() => talepGetir(id), [id]);
+  const is = useVeri(getir);
+  const t = is.veri;
+
+  const [redAcik, setRedAcik] = useState(false);
+  const [neden, setNeden] = useState("");
+  const [yukleniyor, setYukleniyor] = useState(false);
+  const [hata, setHata] = useState<string | null>(null);
+
+  // Teklif gelmişse teklifi reddeder, gelmemişse (Requested) talebi geri çeker.
+  const reddet = async () => {
+    setHata(null);
+    setYukleniyor(true);
+    try {
+      if (t?.status === "Requested") await talebiGeriCek(id, neden.trim() || null);
+      else await teklifiReddet(id, neden.trim() || null);
+      setRedAcik(false);
+      is.yenile();
+    } catch (e) {
+      setHata(e instanceof Error ? e.message : "Teklif reddedilemedi.");
+    } finally {
+      setYukleniyor(false);
+    }
+  };
+
+  return (
+    <Ekran>
+      <GeriBasligi baslik={t?.code ?? "İş detayı"} />
+      <VeriDurumu yukleniyor={is.yukleniyor && !t} hata={is.hata} yenile={is.yenile} />
+
+      {t ? (
+        <>
+          <IsOzeti talep={t} />
+          <RandevuDegisikligi talep={t} yenile={is.yenile} />
+
+          {t.status === "Requested" ? (
+            <View style={[styles.kutu, { borderColor: renk.kenarlik }]}>
+              <Text style={styles.baslik}>Talepten vazgeçebilirsiniz</Text>
+              <Text style={yazi.soluk}>Usta fiyat vermeden önce ücretsiz keşif talebini geri çekebilirsiniz.</Text>
+              {redAcik ? (
+                <>
+                  <MetinGirdisi
+                    etiket="Neden (isteğe bağlı)"
+                    value={neden}
+                    onChangeText={setNeden}
+                    placeholder="Örn. Arıza kendiliğinden düzeldi"
+                    maxLength={500}
+                  />
+                  {hata ? <Text style={styles.hata}>{hata}</Text> : null}
+                  <Dugme yazi="Talebi geri çek" basildi={reddet} yukleniyor={yukleniyor} />
+                  <Dugme ikincil yazi="Vazgeç" basildi={() => setRedAcik(false)} />
+                </>
+              ) : (
+                <Dugme ikincil yazi="Talebi geri çek" basildi={() => setRedAcik(true)} />
+              )}
+            </View>
+          ) : null}
+
+          {t.status === "Quoted" ? (
+            <View style={styles.kutu}>
+              <Text style={styles.baslik}>Teklif sizin onayınızı bekliyor</Text>
+              <Text style={yazi.soluk}>
+                Teklifi onaylamak kart ödemesi gerektirir ve kart ödemeleri şu an kapalı. Onay, ödeme açıldığında yapılabilecek.
+                İsterseniz teklifi reddedebilirsiniz (keşif bedeli iade edilmez).
+              </Text>
+              {redAcik ? (
+                <>
+                  <MetinGirdisi
+                    etiket="Red nedeni (isteğe bağlı)"
+                    value={neden}
+                    onChangeText={setNeden}
+                    placeholder="Örn. Fiyat bütçemin üzerinde"
+                    maxLength={500}
+                  />
+                  {hata ? <Text style={styles.hata}>{hata}</Text> : null}
+                  <Dugme yazi="Teklifi reddet" basildi={reddet} yukleniyor={yukleniyor} />
+                  <Dugme ikincil yazi="Vazgeç" basildi={() => setRedAcik(false)} />
+                </>
+              ) : (
+                <Dugme ikincil yazi="Teklifi reddet" basildi={() => setRedAcik(true)} />
+              )}
+            </View>
+          ) : null}
+        </>
+      ) : null}
+    </Ekran>
+  );
+}
+
+const styles = StyleSheet.create({
+  kutu: {
+    backgroundColor: renk.kart,
+    borderRadius: yaricap.md,
+    borderWidth: 2,
+    borderColor: renk.vurgu,
+    padding: bosluk.lg,
+    gap: bosluk.md,
+  },
+  baslik: { fontSize: 17, fontWeight: "800", color: renk.metin },
+  hata: { color: renk.hata, fontWeight: "600" },
+});

@@ -1,0 +1,268 @@
+import { useState } from "react";
+import { Alert, StyleSheet, Text, View } from "react-native";
+import type { YuklenenFoto } from "@/lib/api/dosyalar";
+import {
+  atamayiKabulEt,
+  atamayiReddet,
+  gunlukEkle,
+  isiBaslat,
+  isiTamamla,
+  teklifVer,
+} from "@/lib/api/talepler";
+import type { TalepDetayi } from "@/lib/api/tipler";
+import { bosluk, renk, yaricap, yazi } from "@/theme";
+import { Dugme } from "./Dugme";
+import { FotografEkle } from "./FotografEkle";
+import { MetinGirdisi } from "./MetinGirdisi";
+import { TercihSatiri } from "./TercihSatiri";
+
+type Panel = null | "reddet" | "teklif" | "gunluk" | "tamamla";
+
+const sayi = (s: string) => (s.trim() === "" ? null : Number(s.trim().replace(",", ".")));
+
+// Ustanın bir işte yapabildikleri; işin durumuna göre değişir:
+// atama kabul/red → keşif sonrası teklif → onay sonrası başlat → günlük notu/fotoğraf → tamamla (rapor zorunlu).
+export function UstaIslemleri({ talep, yenile }: { talep: TalepDetayi; yenile: () => void }) {
+  const [panel, setPanel] = useState<Panel>(null);
+  const [yukleniyor, setYukleniyor] = useState(false);
+  const [hata, setHata] = useState<string | null>(null);
+
+  // Alanlar
+  const [neden, setNeden] = useState("");
+  const [tutar, setTutar] = useState("");
+  const [not, setNot] = useState("");
+  const [metin, setMetin] = useState("");
+  const [dahili, setDahili] = useState(false);
+  const [ozet, setOzet] = useState("");
+  const [parcalar, setParcalar] = useState("");
+  const [oneriler, setOneriler] = useState("");
+  const [motorSaati, setMotorSaati] = useState("");
+  const [fotolar, setFotolar] = useState<YuklenenFoto[]>([]);
+
+  const ac = (p: Panel) => {
+    setHata(null);
+    setPanel(p);
+  };
+
+  // Ortak: yükleniyor/hata yönetimi, başarıda paneli kapatıp ekranı tazeler.
+  const calistir = async (is: () => Promise<unknown>, temizle?: () => void) => {
+    setHata(null);
+    setYukleniyor(true);
+    try {
+      await is();
+      setPanel(null);
+      setFotolar([]);
+      temizle?.();
+      yenile();
+    } catch (e) {
+      setHata(e instanceof Error ? e.message : "İşlem yapılamadı.");
+    } finally {
+      setYukleniyor(false);
+    }
+  };
+
+  const kimlikler = fotolar.map((f) => f.assetId);
+
+  const teklifiGonder = () => {
+    const miktar = sayi(tutar);
+    if (miktar === null || Number.isNaN(miktar) || miktar <= 0) return setHata("Geçerli bir teklif tutarı girin.");
+    void calistir(() => teklifVer(talep.id, miktar, not.trim() || null, kimlikler), () => {
+      setTutar("");
+      setNot("");
+    });
+  };
+
+  const gunlukGonder = () => {
+    if (!metin.trim()) return setHata("Bir not yazın.");
+    void calistir(() => gunlukEkle(talep.id, metin.trim(), kimlikler, dahili), () => {
+      setMetin("");
+      setDahili(false);
+    });
+  };
+
+  const tamamla = () => {
+    if (!ozet.trim()) return setHata("Yapılan işin özetini yazın.");
+    const saat = sayi(motorSaati);
+    if (saat !== null && (Number.isNaN(saat) || !Number.isInteger(saat) || saat < 0)) return setHata("Motor saati geçerli değil.");
+    const liste = parcalar
+      .split("\n")
+      .map((p) => p.trim())
+      .filter(Boolean);
+    Alert.alert("İşi tamamla", "İş tamamlandı olarak işaretlensin mi? Müşteriye bildirim gider.", [
+      { text: "Vazgeç", style: "cancel" },
+      {
+        text: "Tamamla",
+        onPress: () =>
+          void calistir(
+            () => isiTamamla(talep.id, { workSummary: ozet.trim(), parts: liste, recommendations: oneriler.trim() || null }, saat, kimlikler),
+            () => {
+              setOzet("");
+              setParcalar("");
+              setOneriler("");
+              setMotorSaati("");
+            },
+          ),
+      },
+    ]);
+  };
+
+  const hataYazisi = hata ? <Text style={styles.hata}>{hata}</Text> : null;
+
+  // --- Atama henüz kabul edilmediyse yalnız kabul/red ---
+  if (talep.assignmentPendingUntil) {
+    return (
+      <View style={styles.kutu}>
+        <Text style={styles.baslik}>Bu iş size atandı</Text>
+        <Text style={yazi.soluk}>İşi kabul edin ya da nedenini yazarak reddedin.</Text>
+        {panel === "reddet" ? (
+          <>
+            <MetinGirdisi etiket="Red nedeni" value={neden} onChangeText={setNeden} placeholder="Örn. O gün başka marinadayım" maxLength={500} />
+            {hataYazisi}
+            <Dugme
+              yazi="Atamayı reddet"
+              yukleniyor={yukleniyor}
+              basildi={() => (neden.trim() ? void calistir(() => atamayiReddet(talep.id, neden.trim()), () => setNeden("")) : setHata("Bir neden yazın."))}
+            />
+            <Dugme ikincil yazi="Vazgeç" basildi={() => ac(null)} />
+          </>
+        ) : (
+          <>
+            {hataYazisi}
+            <Dugme yazi="İşi kabul et" yukleniyor={yukleniyor} basildi={() => void calistir(() => atamayiKabulEt(talep.id))} />
+            <Dugme ikincil yazi="Reddet" basildi={() => ac("reddet")} />
+          </>
+        )}
+      </View>
+    );
+  }
+
+  switch (talep.status) {
+    case "Requested":
+      return (
+        <View style={styles.kutu}>
+          <Text style={styles.baslik}>Keşif sonrası teklif</Text>
+          {panel === "teklif" ? (
+            <>
+              <MetinGirdisi etiket="Teklif tutarı (₺, KDV hariç)" value={tutar} onChangeText={setTutar} placeholder="18000" keyboardType="decimal-pad" />
+              <MetinGirdisi
+                etiket="Not (isteğe bağlı)"
+                value={not}
+                onChangeText={setNot}
+                placeholder="Yapılacak işlemler"
+                multiline
+                maxLength={2000}
+                style={styles.cokSatir}
+              />
+              <FotografEkle amac="JobLogPhoto" etiket="Tespit fotoğrafları" fotolar={fotolar} degisti={setFotolar} />
+              {hataYazisi}
+              <Dugme yazi="Teklifi gönder" yukleniyor={yukleniyor} basildi={teklifiGonder} />
+              <Dugme ikincil yazi="Vazgeç" basildi={() => ac(null)} />
+            </>
+          ) : (
+            <>
+              <Text style={yazi.soluk}>Yerinde inceledikten sonra müşteriye fiyat teklifi verin.</Text>
+              <Dugme yazi="Fiyat teklifi ver" basildi={() => ac("teklif")} />
+            </>
+          )}
+        </View>
+      );
+
+    case "Quoted":
+      return (
+        <View style={styles.kutu}>
+          <Text style={styles.baslik}>Müşteri onayı bekleniyor</Text>
+          <Text style={yazi.soluk}>Teklifiniz müşteriye iletildi. Onay gelince işi başlatabilirsiniz.</Text>
+        </View>
+      );
+
+    case "Approved":
+      return (
+        <View style={styles.kutu}>
+          <Text style={styles.baslik}>Teklif onaylandı</Text>
+          {hataYazisi}
+          <Dugme yazi="İşi başlat" yukleniyor={yukleniyor} basildi={() => void calistir(() => isiBaslat(talep.id))} />
+        </View>
+      );
+
+    case "Started":
+      return (
+        <View style={styles.kutu}>
+          <Text style={styles.baslik}>İş devam ediyor</Text>
+          {panel === "gunluk" ? (
+            <>
+              <MetinGirdisi
+                etiket="İlerleme notu"
+                value={metin}
+                onChangeText={setMetin}
+                placeholder="Karina raspası tamamlandı…"
+                multiline
+                maxLength={2000}
+                style={styles.cokSatir}
+              />
+              <FotografEkle amac="JobLogPhoto" etiket="Fotoğraflar" fotolar={fotolar} degisti={setFotolar} />
+              <TercihSatiri baslik="Yalnız ekip görsün" aciklama="Açıksa müşteri bu notu görmez." deger={dahili} degisti={setDahili} />
+              {hataYazisi}
+              <Dugme yazi="Notu ekle" yukleniyor={yukleniyor} basildi={gunlukGonder} />
+              <Dugme ikincil yazi="Vazgeç" basildi={() => ac(null)} />
+            </>
+          ) : panel === "tamamla" ? (
+            <>
+              <MetinGirdisi
+                etiket="Yapılan iş özeti *"
+                value={ozet}
+                onChangeText={setOzet}
+                placeholder="Şaft keçesi ve rulman değiştirildi."
+                multiline
+                maxLength={2000}
+                style={styles.cokSatir}
+              />
+              <MetinGirdisi
+                etiket="Kullanılan parçalar (her satıra bir parça)"
+                value={parcalar}
+                onChangeText={setParcalar}
+                placeholder={"Şaft keçesi\nRulman 6205"}
+                multiline
+                style={styles.cokSatir}
+              />
+              <MetinGirdisi
+                etiket="Öneriler (isteğe bağlı)"
+                value={oneriler}
+                onChangeText={setOneriler}
+                placeholder="Kaplin 100 saat içinde kontrol edilmeli."
+                multiline
+                maxLength={1000}
+                style={styles.cokSatir}
+              />
+              <MetinGirdisi etiket="Motor saati (isteğe bağlı)" value={motorSaati} onChangeText={setMotorSaati} placeholder="1250" keyboardType="number-pad" />
+              <FotografEkle amac="JobLogPhoto" etiket="Bitiş fotoğrafları" fotolar={fotolar} degisti={setFotolar} />
+              {hataYazisi}
+              <Dugme yazi="İşi tamamla" yukleniyor={yukleniyor} basildi={tamamla} />
+              <Dugme ikincil yazi="Vazgeç" basildi={() => ac(null)} />
+            </>
+          ) : (
+            <>
+              <Dugme ikincil yazi="İlerleme notu / fotoğraf ekle" basildi={() => ac("gunluk")} />
+              <Dugme yazi="İşi tamamla" basildi={() => ac("tamamla")} />
+            </>
+          )}
+        </View>
+      );
+
+    default:
+      return null;
+  }
+}
+
+const styles = StyleSheet.create({
+  kutu: {
+    backgroundColor: renk.kart,
+    borderRadius: yaricap.md,
+    borderWidth: 2,
+    borderColor: renk.birincil,
+    padding: bosluk.lg,
+    gap: bosluk.md,
+  },
+  baslik: { fontSize: 17, fontWeight: "800", color: renk.metin },
+  hata: { color: renk.hata, fontWeight: "600" },
+  cokSatir: { height: 100, paddingTop: bosluk.md, textAlignVertical: "top" },
+});

@@ -1,0 +1,372 @@
+
+// Backend sözleşmesinin mobilde kullanılan kısmı (docs/postman koleksiyonundan).
+export type Kategori = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  iconKey: string;
+  sortOrder: number;
+  serviceTypeCount: number;
+};
+
+export type Hizmet = {
+  id: string;
+  name: string;
+  slug: string;
+  serviceCategoryId: string;
+  categoryName: string;
+  basePrice: number; // temsilidir, tahsil edilmez
+  estimatedDurationLabel: string;
+  tags: string[];
+};
+
+// Tek hizmet (GET /api/services/{slug}): listeden farklı olarak açıklama ve kapsam gelir.
+export type HizmetDetayi = Omit<Hizmet, "tags"> & {
+  description: string;
+  categorySlug: string;
+  scopeItems: string[];
+  tags: { value: string; weight: number }[];
+  sampleQuestions: string[];
+};
+
+export type Sayfali<T> = {
+  items: T[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+};
+
+export type Fiyatlandirma = {
+  standard: { totalAmount: number }; // KDV dahil keşif bedeli
+  priority: { totalAmount: number };
+  currency: string;
+  cardPaymentsEnabled?: boolean;
+};
+
+export type OtpSonucu = {
+  expiresInSeconds: number;
+  resendAfterSeconds: number;
+  devCode?: string | null;
+};
+
+export type Kullanici = {
+  id: string;
+  fullName: string;
+  phoneNumber: string | null;
+  email: string | null;
+  role: "Customer" | "Technician" | "Admin";
+  isProfileComplete: boolean;
+};
+
+export type Tokenlar = {
+  accessToken: string;
+  accessTokenExpiresAt: string;
+  refreshToken: string;
+  refreshTokenExpiresAt: string;
+  user: Kullanici;
+};
+
+export type Dil = "Turkish" | "English";
+
+// GET/PUT /api/users/me
+export type Profil = {
+  id: string;
+  fullName: string;
+  phoneNumber: string | null;
+  phoneNumberVerified: boolean;
+  email: string | null;
+  emailVerified: boolean;
+  role: string;
+  avatarAssetId: string | null;
+  avatarUrl: string | null;
+  isProfileComplete: boolean;
+  smsNotificationsEnabled: boolean;
+  emailNotificationsEnabled: boolean;
+  preferredLanguage: Dil;
+  calendarDigestEnabled: boolean;
+};
+
+// PUT /api/users/me gövdesi
+export type ProfilGuncelleme = Pick<
+  Profil,
+  | "fullName"
+  | "avatarAssetId"
+  | "smsNotificationsEnabled"
+  | "emailNotificationsEnabled"
+  | "preferredLanguage"
+  | "calendarDigestEnabled"
+>;
+
+export type Bildirim = {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  serviceRequestId: string | null;
+  createdAt: string;
+  readAt: string | null;
+};
+
+export type Marina = {
+  id: string;
+  name: string;
+  slug: string;
+  city: string;
+  district: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  contactPhone: string | null;
+  hasBoatyard: boolean;
+};
+
+// Çekek yerleri (GET /api/boatyards)
+export type CekekYeri = {
+  id: string;
+  name: string;
+  city: string;
+  district: string | null;
+  address: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  contactPhone: string | null;
+  imageUrl: string | null;
+  createdAt: string;
+};
+
+export type AbonelikPaketi = {
+  id: string;
+  name: string;
+  slug: string;
+  summary: string;
+  billingCycle: string;
+  features: string[];
+  isHighlighted: boolean;
+  canApplyOnline: boolean;
+  autoRenews: boolean;
+};
+
+export type PaketHakki = {
+  serviceCategoryId: string;
+  categoryName: string;
+  quantity: number;
+  period: string;
+};
+
+export type AbonelikPaketiDetayi = AbonelikPaketi & {
+  inspectionFeeDiscountRate: number;
+  hasDedicatedTechnician: boolean;
+  allowances: PaketHakki[];
+};
+
+// --- Tekneler ---
+export type Tekne = {
+  id: string;
+  name: string;
+  manufacturer: string | null;
+  model: string | null;
+  productionYear: number | null;
+  lengthInMeters: number | null;
+  engineManufacturer: string | null;
+  engineModel: string | null;
+  homeMarinaId: string | null;
+  homeMarinaName: string | null;
+  berthNumber: string | null;
+  photoAssetId: string | null;
+  photoUrl: string | null;
+  thumbnailUrl: string | null;
+  isPrimary: boolean;
+  isActive: boolean;
+  engineHours: { hours: number } | null;
+};
+
+export type TekneGirdisi = {
+  name: string;
+  manufacturer: string | null;
+  model: string | null;
+  productionYear: number | null;
+  lengthInMeters: number | null;
+  homeMarinaId: string | null;
+  berthNumber: string | null;
+  photoAssetId: string | null;
+  isPrimary: boolean;
+  engineManufacturer: string | null;
+  engineModel: string | null;
+};
+
+// --- Talepler ---
+export type TalepDurumu =
+  | "PendingPayment"
+  | "Requested"
+  | "Quoted"
+  | "Approved"
+  | "Started"
+  | "Completed"
+  | "Cancelled";
+
+export type TalepOzeti = {
+  id: string;
+  code: string;
+  status: TalepDurumu;
+  serviceNameSnapshot: string;
+  boatNameSnapshot: string | null;
+  marinaNameSnapshot: string | null;
+  appointmentDate: string;
+  inspectionFeeTotal: number;
+  quotedTotalAmount: number | null;
+  currency: string;
+  assignedTechnicianName: string | null;
+  createdAt: string;
+  serviceChargeDue: boolean;
+  assignmentPendingUntil?: string | null;
+};
+
+export type Ek = {
+  mediaAssetId: string;
+  url: string;
+  thumbnailUrl: string | null;
+  caption: string | null;
+  kind: string;
+};
+
+export type IsGunlugu = {
+  id: string;
+  description: string;
+  loggedAt: string;
+  authorName: string | null;
+  isSystemGenerated: boolean;
+  assets: Ek[];
+};
+
+export type ZamanCizelgesiKaydi = {
+  status: TalepDurumu;
+  fromStatus: TalepDurumu | null;
+  changedAt: string;
+  changedByName: string | null;
+  isSystemGenerated: boolean;
+  note: string | null;
+  logs: IsGunlugu[];
+};
+
+export type TalepDetayi = TalepOzeti & {
+  customerNote: string | null;
+  locationNote: string | null;
+  quoteNote: string | null;
+  quotedAmount: number | null;
+  cancellationReason: string | null;
+  attachments: Ek[];
+  pendingAppointmentChange?: BekleyenRandevuDegisikligi | null;
+  timeline: ZamanCizelgesiKaydi[];
+};
+
+export type TakvimIsi = {
+  id: string;
+  code: string;
+  status: TalepDurumu;
+  serviceNameSnapshot: string;
+  boatNameSnapshot: string | null;
+  marinaNameSnapshot: string | null;
+  appointmentDate: string;
+  appointmentSlot: string | null;
+  isPriority: boolean;
+};
+
+export type TalepGirdisi = {
+  serviceCategoryId: string;
+  boatId: string;
+  marinaId: string;
+  appointmentDate: string;
+  appointmentSlot: null;
+  locationNote: string | null;
+  customerNote: string | null;
+  isPriority: false;
+  attachmentAssetIds: string[];
+};
+
+export type TalepOlusturSonucu = {
+  serviceRequestId: string;
+  paymentId: string | null;
+  htmlContent: string | null;
+  boatId: string | null;
+};
+
+// --- Tekne karnesi ---
+export type MotorSaatiKaydi = {
+  id: string;
+  hours: number;
+  change: number | null;
+  recordedAt: string;
+  recordedByOwner: boolean;
+  recordedByName: string | null;
+  serviceRequestCode: string | null;
+};
+
+export type ServisKaydi = {
+  id: string;
+  source: "Manual" | "MicoUsta";
+  title: string;
+  serviceDate: string;
+  description: string | null;
+  notes: string | null;
+  providerName: string | null;
+  engineHours: number | null;
+  parts: string[];
+  cost: number | null;
+  currency: string;
+  serviceRequestCode: string | null;
+};
+
+export type ServisKaydiGirdisi = {
+  title: string;
+  serviceDate: string;
+  cost: number;
+  description: string | null;
+  notes: string | null;
+  providerName: string | null;
+  engineHours: number | null;
+  parts: string[];
+  attachmentAssetIds: string[];
+};
+
+export type GiderKategorisi =
+  | "Fuel"
+  | "Marina"
+  | "Maintenance"
+  | "Insurance"
+  | "Accessory"
+  | "Utilities"
+  | "Dues"
+  | "Other";
+
+export type Gider = {
+  id: string;
+  category: GiderKategorisi;
+  expenseDate: string;
+  description: string;
+  amount: number;
+  currency: string;
+  source: "Manual" | "MicoUsta" | "ServiceRecord";
+  serviceRequestCode: string | null;
+};
+
+export type GiderGirdisi = {
+  category: GiderKategorisi;
+  expenseDate: string;
+  description: string;
+  amount: number;
+  attachmentAssetIds: string[];
+};
+
+export type GiderOzeti = {
+  totalAmount: number;
+  totalCount: number;
+  currency: string;
+  categories: { category: GiderKategorisi; amount: number; count: number }[];
+};
+
+export type BekleyenRandevuDegisikligi = {
+  requestedAppointmentDate: string;
+  reason: string | null;
+  requestedAt: string;
+};
